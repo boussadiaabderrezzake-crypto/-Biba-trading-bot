@@ -1,9 +1,7 @@
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import ccxt
-import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
@@ -22,11 +20,11 @@ VISITOR_PASSWORD = "BIBA3026"
 PREVIEW_LIMIT = 2
 
 PLANS = {
-    "1m": {"label": "شهر واحد", "price": 30, "days": 30},
-    "3m": {"label": "3 أشهر", "price": 90, "days": 90},
-    "6m": {"label": "6 أشهر", "price": 120, "days": 180},
-    "9m": {"label": "9 أشهر", "price": 180, "days": 270},
-    "1y": {"label": "سنة كاملة", "price": 200, "days": 365},
+    "1m": {"label": "شهر واحد", "price": 30},
+    "3m": {"label": "3 أشهر", "price": 90},
+    "6m": {"label": "6 أشهر", "price": 120},
+    "9m": {"label": "9 أشهر", "price": 180},
+    "1y": {"label": "سنة كاملة", "price": 200},
 }
 
 ASSETS = {
@@ -52,25 +50,25 @@ ASSETS = {
     "META": {"cat": "stock", "name": "ميتا", "yahoo": "META", "tv": "NASDAQ:META"},
     "TSLA": {"cat": "stock", "name": "تسلا", "yahoo": "TSLA", "tv": "NASDAQ:TSLA"},
     "NVDA": {"cat": "stock", "name": "إنفيديا", "yahoo": "NVDA", "tv": "NASDAQ:NVDA"},
-    "EURJPY.m": {"cat": "fx", "name": "EURJPY.m يورو/ين", "yahoo": "EURJPY=X", "tv": "OANDA:EURJPY"},
-    "EURNZD.m": {"cat": "fx", "name": "EURNZD.m يورو/نيوزلندي", "yahoo": "EURNZD=X", "tv": "OANDA:EURNZD"},
-    "BTCGBP.m": {"cat": "crypto", "name": "BTCGBP.m بيتكوين/باوند", "yahoo": "BTC-GBP", "tv": "FX_IDC:BTCGBP"},
-    "GBPCAD.m": {"cat": "fx", "name": "GBPCAD.m باوند/كندي", "yahoo": "GBPCAD=X", "tv": "OANDA:GBPCAD"},
-    "GBPCHF.m": {"cat": "fx", "name": "GBPCHF.m باوند/فرنك", "yahoo": "GBPCHF=X", "tv": "OANDA:GBPCHF"},
-    "GBPJPY.m": {"cat": "fx", "name": "GBPJPY.m باوند/ين", "yahoo": "GBPJPY=X", "tv": "OANDA:GBPJPY"},
-    "GBPNZD.m": {"cat": "fx", "name": "GBPNZD.m باوند/نيوزلندي", "yahoo": "GBPNZD=X", "tv": "OANDA:GBPNZD"},
-    "GBPUSD.m": {"cat": "fx", "name": "GBPUSD.m باوند/دولار", "yahoo": "GBPUSD=X", "tv": "OANDA:GBPUSD"},
-    "BTCEUR.m": {"cat": "crypto", "name": "BTCEUR.m بيتكوين/يورو", "yahoo": "BTC-EUR", "tv": "FX_IDC:BTCEUR"},
-    "EURGBP.m": {"cat": "fx", "name": "EURGBP.m يورو/باوند", "yahoo": "EURGBP=X", "tv": "OANDA:EURGBP"},
-    "AUDCAD.m": {"cat": "fx", "name": "AUDCAD.m أسترالي/كندي", "yahoo": "AUDCAD=X", "tv": "OANDA:AUDCAD"},
-    "BTCXAU.m": {"cat": "crypto", "name": "BTCXAU.m بيتكوين/ذهب", "yahoo": "BTC-XAU", "tv": "FX_IDC:BTCXAU"},
-    "XAUAUD.m": {"cat": "commodity", "name": "XAUAUD.m ذهب/أسترالي", "yahoo": "XAUAUD=X", "tv": "OANDA:XAUAUD"},
-    "XAUEUR.m": {"cat": "commodity", "name": "XAUEUR.m ذهب/يورو", "yahoo": "XAUEUR=X", "tv": "OANDA:XAUEUR"},
-    "XAUGBP.m": {"cat": "commodity", "name": "XAUGBP.m ذهب/باوند", "yahoo": "XAUGBP=X", "tv": "OANDA:XAUGBP"},
-    "XAUJPY.m": {"cat": "commodity", "name": "XAUJPY.m ذهب/ين", "yahoo": "XAUJPY=X", "tv": "OANDA:XAUJPY"},
-    "XAUUSD.m": {"cat": "commodity", "name": "XAUUSD.m ذهب/دولار", "yahoo": "GC=F", "tv": "OANDA:XAUUSD"},
-    "XAGEUR.m": {"cat": "commodity", "name": "XAGEUR.m فضة/يورو", "yahoo": "XAGEUR=X", "tv": "OANDA:XAGEUR"},
-    "XAGUSD.m": {"cat": "commodity", "name": "XAGUSD.m فضة/دولار", "yahoo": "SI=F", "tv": "OANDA:XAGUSD"},
+    "EURJPY.m": {"cat": "fx", "name": "يورو/ين", "yahoo": "EURJPY=X", "tv": "OANDA:EURJPY"},
+    "EURNZD.m": {"cat": "fx", "name": "يورو/نيوزلندي", "yahoo": "EURNZD=X", "tv": "OANDA:EURNZD"},
+    "BTCGBP.m": {"cat": "crypto", "name": "بيتكوين/باوند", "yahoo": "BTC-GBP", "tv": "FX_IDC:BTCGBP"},
+    "GBPCAD.m": {"cat": "fx", "name": "باوند/كندي", "yahoo": "GBPCAD=X", "tv": "OANDA:GBPCAD"},
+    "GBPCHF.m": {"cat": "fx", "name": "باوند/فرنك", "yahoo": "GBPCHF=X", "tv": "OANDA:GBPCHF"},
+    "GBPJPY.m": {"cat": "fx", "name": "باوند/ين", "yahoo": "GBPJPY=X", "tv": "OANDA:GBPJPY"},
+    "GBPNZD.m": {"cat": "fx", "name": "باوند/نيوزلندي", "yahoo": "GBPNZD=X", "tv": "OANDA:GBPNZD"},
+    "GBPUSD.m": {"cat": "fx", "name": "باوند/دولار", "yahoo": "GBPUSD=X", "tv": "OANDA:GBPUSD"},
+    "BTCEUR.m": {"cat": "crypto", "name": "بيتكوين/يورو", "yahoo": "BTC-EUR", "tv": "FX_IDC:BTCEUR"},
+    "EURGBP.m": {"cat": "fx", "name": "يورو/باوند", "yahoo": "EURGBP=X", "tv": "OANDA:EURGBP"},
+    "AUDCAD.m": {"cat": "fx", "name": "أسترالي/كندي", "yahoo": "AUDCAD=X", "tv": "OANDA:AUDCAD"},
+    "BTCXAU.m": {"cat": "crypto", "name": "بيتكوين/ذهب", "yahoo": "BTC-XAU", "tv": "FX_IDC:BTCXAU"},
+    "XAUAUD.m": {"cat": "commodity", "name": "ذهب/أسترالي", "yahoo": "XAUAUD=X", "tv": "OANDA:XAUAUD"},
+    "XAUEUR.m": {"cat": "commodity", "name": "ذهب/يورو", "yahoo": "XAUEUR=X", "tv": "OANDA:XAUEUR"},
+    "XAUGBP.m": {"cat": "commodity", "name": "ذهب/باوند", "yahoo": "XAUGBP=X", "tv": "OANDA:XAUGBP"},
+    "XAUJPY.m": {"cat": "commodity", "name": "ذهب/ين", "yahoo": "XAUJPY=X", "tv": "OANDA:XAUJPY"},
+    "XAUUSD.m": {"cat": "commodity", "name": "ذهب/دولار", "yahoo": "GC=F", "tv": "OANDA:XAUUSD"},
+    "XAGEUR.m": {"cat": "commodity", "name": "فضة/يورو", "yahoo": "XAGEUR=X", "tv": "OANDA:XAGEUR"},
+    "XAGUSD.m": {"cat": "commodity", "name": "فضة/دولار", "yahoo": "SI=F", "tv": "OANDA:XAGUSD"},
 }
 
 TFS = {
@@ -79,8 +77,8 @@ TFS = {
     "5m": {"ccxt": "5m", "yh": "5m", "yhr": "5d", "tv": "5", "label": "M5 (5 دقائق)", "rule": None},
     "15m": {"ccxt": "15m", "yh": "15m", "yhr": "5d", "tv": "15", "label": "M15 (15 دقيقة)", "rule": None},
     "30m": {"ccxt": "30m", "yh": "30m", "yhr": "1mo", "tv": "30", "label": "M30 (30 دقيقة)", "rule": None},
-    "1h": {"ccxt": "1h", "yh": "60m", "yhr": "1mo", "tv": "60", "label": "H1 (1 ساعة)", "rule": None},
-    "2h": {"ccxt": "2h", "yh": "60m", "yhr": "3mo", "tv": "120", "label": "H2 (2 ساعة)", "rule": "2h"},
+    "1h": {"ccxt": "1h", "yh": "60m", "yhr": "1mo", "tv": "60", "label": "H1 (ساعة)", "rule": None},
+    "2h": {"ccxt": "2h", "yh": "60m", "yhr": "3mo", "tv": "120", "label": "H2 (ساعتين)", "rule": "2h"},
     "4h": {"ccxt": "4h", "yh": "60m", "yhr": "3mo", "tv": "240", "label": "H4 (4 ساعات)", "rule": "4h"},
     "6h": {"ccxt": "6h", "yh": "60m", "yhr": "6mo", "tv": "360", "label": "H6 (6 ساعات)", "rule": "6h"},
     "8h": {"ccxt": "8h", "yh": "60m", "yhr": "6mo", "tv": "480", "label": "H8 (8 ساعات)", "rule": "8h"},
@@ -100,7 +98,7 @@ CATS = {
 
 
 def algeria_time():
-    return (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
+    return (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
 
 
 @st.cache_resource
@@ -126,8 +124,7 @@ def fetch_data(asset_key, tf_key):
     tf = TFS[tf_key]
     if a["cat"] == "crypto" and "ccxt" in a:
         try:
-            exchange = get_exchange()
-            raw = exchange.fetch_ohlcv(a["ccxt"], timeframe=tf["ccxt"], limit=250)
+            raw = get_exchange().fetch_ohlcv(a["ccxt"], timeframe=tf["ccxt"], limit=250)
             df = pd.DataFrame(raw, columns=["ts", "open", "high", "low", "close", "volume"])
             df["ts"] = pd.to_datetime(df["ts"], unit="ms")
             if tf["rule"] in ("3min", "2h", "4h", "6h", "8h", "12h", "365D"):
@@ -257,8 +254,7 @@ def fetch_one_ticker(asset_key):
     a = ASSETS[asset_key]
     try:
         if a["cat"] == "crypto" and "ccxt" in a:
-            exchange = get_exchange()
-            t = exchange.fetch_ticker(a["ccxt"])
+            t = get_exchange().fetch_ticker(a["ccxt"])
             price = t.get("last") or t.get("close") or 0.0
             pct = t.get("percentage") or 0.0
             return asset_key, float(price), float(pct)
@@ -291,19 +287,95 @@ def get_market_watch(cat):
 
 
 # =========================
-# Streamlit UI Configuration
+# Page Config & Clean Mobile CSS
 # =========================
-st.set_page_config(page_title="BIBA TRADE AI", page_icon="🚀", layout="wide")
+st.set_page_config(
+    page_title="BIBA TRADE AI",
+    page_icon="📊",
+    layout="centered",
+    initial_sidebar_state="collapsed",
+)
 
 st.markdown(
     """
     <style>
-    html, body, [class*="css"] {
+    /* Keep Streamlit layout intact — NO global direction: rtl */
+    .block-container {
+        padding-top: 1.2rem;
+        padding-bottom: 2.5rem;
+        max-width: 720px;
+    }
+    .biba-hero {
+        background: linear-gradient(135deg, #111827 0%, #1f2937 100%);
+        border: 1px solid #f0b90b44;
+        border-radius: 14px;
+        padding: 16px 18px;
+        text-align: center;
+        margin-bottom: 14px;
+        direction: rtl;
+    }
+    .biba-hero h1 {
+        color: #f0b90b;
+        font-size: 1.45rem;
+        margin: 0 0 6px 0;
+        font-weight: 800;
+    }
+    .biba-hero p {
+        color: #d1d5db;
+        font-size: 0.85rem;
+        margin: 0;
+    }
+    .biba-card {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin: 8px 0;
         direction: rtl;
         text-align: right;
+        color: #f3f4f6;
+        font-size: 0.92rem;
+        line-height: 1.6;
     }
-    .stButton>button {
+    .biba-badge-long {
+        display: inline-block;
+        background: #065f46;
+        color: #a7f3d0;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-weight: 700;
+    }
+    .biba-badge-short {
+        display: inline-block;
+        background: #7f1d1d;
+        color: #fecaca;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-weight: 700;
+    }
+    .biba-badge-wait {
+        display: inline-block;
+        background: #374151;
+        color: #f9fafb;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-weight: 700;
+    }
+    .plan-box {
+        background: #161b22;
+        border: 1px solid #f0b90b55;
+        border-radius: 12px;
+        padding: 12px;
+        text-align: center;
+        margin-bottom: 10px;
+        direction: rtl;
+    }
+    .plan-box .p-title { color: #d1d5db; font-size: 0.9rem; }
+    .plan-box .p-price { color: #f0b90b; font-size: 1.35rem; font-weight: 800; margin-top: 2px; }
+    .stButton > button, .stLinkButton > a {
         width: 100%;
+        border-radius: 10px;
+        font-weight: 600;
     }
     </style>
     """,
@@ -315,98 +387,98 @@ if "password_entered" not in st.session_state:
 if "previews_used" not in st.session_state:
     st.session_state.previews_used = 0
 
-# Sidebar: Preview Password Gate
-with st.sidebar:
-    st.title("🚀 BIBA TRADE AI")
-    st.caption(f"🕐 توقيت الجزائر: {algeria_time()}")
-    st.markdown(f"📡 البوت: [{BOT_USERNAME}]({BOT_URL})")
-    st.divider()
+# Hero Header
+st.markdown(
+    f"""
+    <div class="biba-hero">
+        <h1>BIBA TRADE AI</h1>
+        <p>توقيت الجزائر: {algeria_time()} &nbsp;|&nbsp; تحليل تعليمي فقط</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-    if st.session_state.password_entered:
-        rem = max(0, PREVIEW_LIMIT - st.session_state.previews_used)
-        st.success(f"🔓 المعاينة مفعّلة ({rem}/{PREVIEW_LIMIT})")
-    else:
-        pw = st.text_input("🔑 كلمة سر المعاينة:", type="password", placeholder="أدخل كلمة السر...")
-        if st.button("تفعيل المعاينة"):
+# Compact Mobile-Friendly Access Gate (no broken sidebar!)
+if st.session_state.password_entered:
+    rem = max(0, PREVIEW_LIMIT - st.session_state.previews_used)
+    st.success(f"🔓 المعاينة مفعّلة — المتبقي: {rem}/{PREVIEW_LIMIT}")
+else:
+    with st.expander("🔑 اضغط هنا لإدخال كلمة سر المعاينة المجانية", expanded=True):
+        pw = st.text_input("كلمة السر", type="password", placeholder="أدخل كلمة السر...", label_visibility="collapsed")
+        if st.button("تفعيل المعاينة", type="primary"):
             if pw.strip() == VISITOR_PASSWORD:
                 st.session_state.password_entered = True
                 st.rerun()
             else:
                 st.error("كلمة السر غير صحيحة")
 
-    st.divider()
-    st.link_button("💬 اشتراك عبر واتساب", WHATSAPP_URL)
-    st.link_button("👥 مجموعة تلغرام", GROUP_URL)
-
-# Header
-st.title("🚀 BIBA TRADE AI — لوحة التحليل والتداول")
-st.caption("⚠️ تحليل تعليمي فقط — ليس نصيحة استثمارية")
-
+# Tabs (short Arabic labels that fit cleanly on mobile)
 tab_manual, tab_watch, tab_calc, tab_plans = st.tabs(
-    ["🔍 تحليل يدوي", "📊 طلبات الأسعار (MT5)", "🧮 الحاسبة + اللوت", "💎 الاشتراكات والتواصل"]
+    ["🔍 تحليل", "📊 الأسعار", "🧮 الحاسبة", "💎 اشتراك"]
 )
 
 # Tab 1: Manual Analysis
 with tab_manual:
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        cat_key = st.selectbox("اختر الفئة", list(CATS.keys()), format_func=lambda k: CATS[k])
+    cat_key = st.selectbox("الفئة", list(CATS.keys()), format_func=lambda k: CATS[k])
     filtered_assets = [k for k, v in ASSETS.items() if v["cat"] == cat_key]
-    with col2:
-        asset_key = st.selectbox(
-            "اختر الأصل", filtered_assets, format_func=lambda k: f"{ASSETS[k]['name']} ({k})"
-        )
-    with col3:
-        tf_key = st.selectbox("اختر الفريم", list(TFS.keys()), index=5, format_func=lambda k: TFS[k]["label"])
+    asset_key = st.selectbox(
+        "الأصل", filtered_assets, format_func=lambda k: f"{ASSETS[k]['name']} ({k})"
+    )
+    tf_key = st.selectbox("الفريم", list(TFS.keys()), index=5, format_func=lambda k: TFS[k]["label"])
 
-    run_btn = st.button("🔎 تشغيل التحليل الآن", type="primary")
-    if run_btn:
+    if st.button("🔎 تشغيل التحليل الآن", type="primary"):
         if not st.session_state.password_entered:
-            st.warning(f"🔒 أرسل/أدخل كلمة سر المعاينة في القائمة الجانبية أولاً.")
+            st.warning("أدخل كلمة سر المعاينة فوق أولاً.")
         elif st.session_state.previews_used >= PREVIEW_LIMIT:
-            st.error("🔒 انتهت المعاينات المجانية. تواصل معنا عبر واتساب للاشتراك.")
+            st.error("انتهت المعاينات المجانية. تواصل معنا عبر واتساب للاشتراك.")
         else:
-            with st.spinner("⏳ جاري جلب البيانات والتحليل..."):
+            with st.spinner("جاري جلب البيانات والتحليل..."):
                 try:
                     df = fetch_data(asset_key, tf_key)
                     sig = analyze(df)
                     st.session_state.previews_used += 1
 
                     tv_url = f"https://www.tradingview.com/chart/?symbol={ASSETS[asset_key]['tv']}&interval={TFS[tf_key]['tv']}"
-                    emoji = "🟢" if sig["direction"] == "LONG" else ("🔴" if sig["direction"] == "SHORT" else "⏸️")
+                    badge_cls = (
+                        "biba-badge-long"
+                        if sig["direction"] == "LONG"
+                        else ("biba-badge-short" if sig["direction"] == "SHORT" else "biba-badge-wait")
+                    )
 
-                    m1, m2, m3, m4 = st.columns(4)
-                    m1.metric("💰 السعر الحالي", f"{sig['entry']}")
-                    m2.metric("📈 الإشارة", f"{emoji} {sig['direction']}")
-                    m3.metric("🎯 الثقة", f"{sig['confidence']}")
-                    m4.metric("📐 RSI", f"{sig['rsi']:.1f}")
-
-                    if sig["direction"] != "WAIT":
-                        c1, c2, c3 = st.columns(3)
-                        c1.info(f"🎯 الدخول: **{sig['entry']}**")
-                        c2.error(f"🛑 وقف الخسارة: **{sig['sl']}**")
-                        c3.success(f"🏆 الهدف: **{sig['tp']}**")
-
-                    st.write("**📝 الأسباب:** " + " ، ".join(sig["reasons"]))
+                    st.markdown(
+                        f"""
+                        <div class="biba-card">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                                <strong>{ASSETS[asset_key]['name']} ({asset_key})</strong>
+                                <span class="{badge_cls}">{sig['direction']}</span>
+                            </div>
+                            <div>💰 السعر الحالي: <strong>{sig['entry']}</strong></div>
+                            <div>🎯 الثقة: <strong>{sig['confidence']}</strong> &nbsp;|&nbsp; 📐 RSI: <strong>{sig['rsi']:.1f}</strong></div>
+                            {"<div>🛑 وقف الخسارة: <strong>" + str(sig['sl']) + "</strong> &nbsp;|&nbsp; 🏆 الهدف: <strong>" + str(sig['tp']) + "</strong></div>" if sig["direction"] != "WAIT" else ""}
+                            <div style="margin-top:6px; color:#d1d5db;">📝 الأسباب: {" ، ".join(sig["reasons"])}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
                     st.line_chart(df.set_index("ts")["close"].tail(120))
                     st.link_button("📈 فتح الشارت على TradingView", tv_url)
                 except Exception as e:
-                    st.error(f"⚠️ حدث خطأ أثناء جلب البيانات: {e}")
+                    st.error(f"حدث خطأ أثناء جلب البيانات: {e}")
 
 # Tab 2: Market Watch
 with tab_watch:
-    wc1, wc2, wc3 = st.columns(3)
-    with wc1:
-        w_cat = st.selectbox("فئة الأسعار", list(CATS.keys()), format_func=lambda k: CATS[k], key="w_cat")
-    with wc2:
+    w_cat = st.selectbox("فئة الأسعار", list(CATS.keys()), format_func=lambda k: CATS[k], key="w_cat")
+    c1, c2 = st.columns(2)
+    with c1:
         sort_by = st.selectbox("الترتيب حسب", ["السعر", "التغير %", "الاسم"])
-    with wc3:
-        asc = st.radio("الاتجاه", ["تصاعدي ⬆️", "تنازلي ⬇️"], horizontal=True) == "تصاعدي ⬆️"
+    with c2:
+        order = st.selectbox("الاتجاه", ["تصاعدي ⬆️", "تنازلي ⬇️"])
+    asc = order == "تصاعدي ⬆️"
 
     if st.button("🔄 تحديث الأسعار"):
         get_market_watch.clear()
 
-    with st.spinner("⏳ جاري تحميل الأسعار..."):
+    with st.spinner("جاري تحميل الأسعار..."):
         df_w = get_market_watch(w_cat)
         if not df_w.empty:
             df_w = df_w.sort_values(by=sort_by, ascending=asc).reset_index(drop=True)
@@ -414,18 +486,17 @@ with tab_watch:
         else:
             st.warning("تعذر جلب الأسعار حالياً.")
 
-# Tab 3: Calculator + Lot Size
+# Tab 3: Calculator
 with tab_calc:
-    cc1, cc2, cc3 = st.columns(3)
-    with cc1:
-        balance = st.number_input("💰 الرصيد ($)", min_value=10.0, value=1000.0, step=100.0)
-        risk_pct = st.number_input("⚖️ المخاطرة (%)", min_value=0.1, value=1.0, step=0.5)
-    with cc2:
-        sl_pips = st.number_input("🛑 وقف الخسارة (نقطة)", min_value=1.0, value=20.0, step=5.0)
-        tp_pips = st.number_input("🏆 الهدف (نقطة)", min_value=1.0, value=40.0, step=5.0)
-    with cc3:
-        lot = st.number_input("🎚️ اللوت الحالي", min_value=0.01, value=0.01, step=0.01)
-        st.selectbox("📊 الأصل", list(ASSETS.keys()), key="calc_asset")
+    c1, c2 = st.columns(2)
+    with c1:
+        balance = st.number_input("الرصيد ($)", min_value=10.0, value=1000.0, step=100.0)
+        risk_pct = st.number_input("المخاطرة (%)", min_value=0.1, value=1.0, step=0.5)
+        lot = st.number_input("اللوت الحالي", min_value=0.01, value=0.01, step=0.01)
+    with c2:
+        sl_pips = st.number_input("وقف الخسارة (نقطة)", min_value=1.0, value=20.0, step=5.0)
+        tp_pips = st.number_input("الهدف (نقطة)", min_value=1.0, value=40.0, step=5.0)
+        st.selectbox("الأصل", list(ASSETS.keys()), key="calc_asset")
 
     risk_usd = balance * (risk_pct / 100.0)
     pip_value = lot * 10.0
@@ -434,27 +505,33 @@ with tab_calc:
     suggested_lot = max(0.01, round(risk_usd / (sl_pips * 10.0), 2))
     rr = tp_pips / sl_pips if sl_pips else 0.0
 
-    r1, r2, r3, r4 = st.columns(4)
-    r1.metric("💡 اللوت المقترح", f"{suggested_lot:.2f}")
-    r2.metric("📉 خسارة متوقعة (SL)", f"${est_loss:.2f}")
-    r3.metric("📈 ربح متوقع (TP)", f"${est_profit:.2f}")
-    r4.metric("📊 نسبة R:R", f"1:{rr:.1f}")
+    r1, r2 = st.columns(2)
+    with r1:
+        st.metric("💡 اللوت المقترح", f"{suggested_lot:.2f}")
+        st.metric("📉 خسارة متوقعة", f"${est_loss:.2f}")
+    with r2:
+        st.metric("📊 نسبة R:R", f"1:{rr:.1f}")
+        st.metric("📈 ربح متوقع", f"${est_profit:.2f}")
 
 # Tab 4: Plans & Contact
 with tab_plans:
-    st.subheader("💎 خطط الاشتراك")
-    p_cols = st.columns(len(PLANS))
+    cols = st.columns(2)
     for idx, (_, p) in enumerate(PLANS.items()):
-        with p_cols[idx]:
-            st.metric(p["label"], f"${p['price']}")
+        with cols[idx % 2]:
+            st.markdown(
+                f"""
+                <div class="plan-box">
+                    <div class="p-title">{p['label']}</div>
+                    <div class="p-price">${p['price']}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-    st.divider()
-    st.subheader("📱 تواصل معنا")
-    b1, b2, b3 = st.columns(3)
-    with b1:
-        st.link_button("💬 واتساب", WHATSAPP_URL)
-    with b2:
-        st.link_button("📡 بوت تلغرام", BOT_URL)
-    with b3:
-        st.link_button("👥 مجموعة تلغرام", GROUP_URL)
-    st.write(f"📞 الهاتف: **{PHONE}**")
+    st.link_button("💬 اشتراك عبر واتساب", WHATSAPP_URL, type="primary")
+    st.link_button("📡 بوت تلغرام الرسمي", BOT_URL)
+    st.link_button("👥 مجموعة تلغرام", GROUP_URL)
+    st.markdown(
+        f'<div class="biba-card" style="text-align:center;">📞 الهاتف: <strong>{PHONE}</strong> &nbsp;|&nbsp; {BOT_USERNAME}</div>',
+        unsafe_allow_html=True,
+    )
