@@ -320,20 +320,20 @@ def analyze(df):
 
     direction = "WAIT"
     if ls >= 3 and ls > ss:
-        direction = "LONG"
+        direction = "BUY"
     elif ss >= 3 and ss > ls:
-        direction = "SHORT"
+        direction = "SELL"
 
     price = float(last["close"])
     atr = float(last["atr"]) if not pd.isna(last["atr"]) else price * 0.01
 
-    if direction == "LONG":
+    if direction == "BUY":
         sl = round(price - atr * 1.5, 4)
         tp1 = round(price + atr * 1.0, 4)
         tp2 = round(price + atr * 2.0, 4)
         tp3 = round(price + atr * 3.0, 4)
         tp4 = round(price + atr * 4.5, 4)
-    elif direction == "SHORT":
+    elif direction == "SELL":
         sl = round(price + atr * 1.5, 4)
         tp1 = round(price - atr * 1.0, 4)
         tp2 = round(price - atr * 2.0, 4)
@@ -364,7 +364,7 @@ def analyze(df):
 def format_signal_message(asset_key, tf_key, sig, is_auto=False):
     a, t = ASSETS[asset_key], TFS[tf_key]
     tv_url = f"https://www.tradingview.com/chart/?symbol={a['tv']}&interval={t['tv']}"
-    emoji = "🟢" if sig["direction"] == "LONG" else ("🔴" if sig["direction"] == "SHORT" else "⏸️")
+    emoji = "🟢" if sig["direction"] == "BUY" else ("🔴" if sig["direction"] == "SELL" else "⏸️")
     header = "🤖 صفقة تلقائية جديدة — BIBA TRADE AI" if is_auto else "📊 صفقة / تحليل جديد — BIBA TRADE AI"
     txt = (
         f"{header}\n"
@@ -484,7 +484,7 @@ def check_trades_and_notify(token, channel_id):
         # Check TP1 -> TP4
         for idx, lk in enumerate(["TP1", "TP2", "TP3", "TP4"], start=1):
             target = float(tr[lk.lower()])
-            reached = (live_price >= target) if d == "LONG" else (live_price <= target)
+            reached = (live_price >= target) if d == "BUY" else (live_price <= target)
             if reached and lk not in hits:
                 hits.append(lk)
                 changed = True
@@ -497,7 +497,7 @@ def check_trades_and_notify(token, channel_id):
         # Check SL only if trade still open
         if not tr["closed"]:
             sl_val = float(tr["sl"])
-            sl_hit = (live_price <= sl_val) if d == "LONG" else (live_price >= sl_val)
+            sl_hit = (live_price <= sl_val) if d == "BUY" else (live_price >= sl_val)
             if sl_hit and "SL" not in hits:
                 hits.append("SL")
                 tr["closed"] = True
@@ -748,13 +748,16 @@ with tab_manual:
             tv_url = f"https://www.tradingview.com/chart/?symbol={ASSETS[la]['tv']}&interval={TFS[ltf]['tv']}"
             badge_cls = (
                 "biba-badge-long"
-                if sig["direction"] == "LONG"
-                else ("biba-badge-short" if sig["direction"] == "SHORT" else "biba-badge-wait")
+                if sig["direction"] == "BUY"
+                else ("biba-badge-short" if sig["direction"] == "SELL" else "biba-badge-wait")
             )
             tp_html = (
-                f'<div>🎯 الدخول (Entry): <strong>{sig["entry"]}</strong> &nbsp;|&nbsp; 🛑 SL: <strong>{sig["sl"]}</strong></div>'
-                f'<div>✅ TP1: <strong>{sig["tp1"]}</strong> &nbsp;|&nbsp; ✅ TP2: <strong>{sig["tp2"]}</strong></div>'
-                f'<div>✅ TP3: <strong>{sig["tp3"]}</strong> &nbsp;|&nbsp; 🏆 TP4: <strong>{sig["tp4"]}</strong></div>'
+                f'<div>🎯 الدخول (Entry): <strong>{sig["entry"]}</strong></div>'
+                f'<div>🛑 وقف الخسارة (SL): <strong>{sig["sl"]}</strong></div>'
+                f'<div>✅ TP1: <strong>{sig["tp1"]}</strong></div>'
+                f'<div>✅ TP2: <strong>{sig["tp2"]}</strong></div>'
+                f'<div>✅ TP3: <strong>{sig["tp3"]}</strong></div>'
+                f'<div>🏆 TP4: <strong>{sig["tp4"]}</strong></div>'
                 if sig["direction"] != "WAIT"
                 else ""
             )
@@ -866,7 +869,7 @@ with tab_tg:
             demo_msg = (
                 f"🤖 صفقة تجريبية تلقائية — BIBA TRADE AI\n"
                 f"📊 الأصل: الذهب (XAUUSD) — H1\n"
-                f"📈 الإشارة: 🟢 LONG\n"
+                f"📈 الإشارة: 🟢 BUY\n"
                 f"🏅 جودة الصفقة: ⭐⭐⭐⭐ (4/5)\n"
                 f"🎯 Entry: 2650.00\n"
                 f"🛑 SL: 2638.00\n"
@@ -928,8 +931,12 @@ with tab_tg:
             st.markdown(
                 f'<div class="biba-card">'
                 f'<strong>{ASSETS.get(tr["asset"], {}).get("name", tr["asset"])} ({tr["asset"]}) — {tr["direction"]} | {tr.get("stars", "⭐⭐⭐")}</strong><br>'
-                f'🎯 Entry: <strong>{tr["entry"]}</strong> | 🛑 SL: <strong>{tr["sl"]}</strong><br>'
-                f'✅ TP1: {tr["tp1"]} | TP2: {tr["tp2"]} | TP3: {tr["tp3"]} | 🏆 TP4: {tr["tp4"]}<br>'
+                f'🎯 Entry: <strong>{tr["entry"]}</strong><br>'
+                f'🛑 SL: <strong>{tr["sl"]}</strong><br>'
+                f'✅ TP1: <strong>{tr["tp1"]}</strong><br>'
+                f'✅ TP2: <strong>{tr["tp2"]}</strong><br>'
+                f'✅ TP3: <strong>{tr["tp3"]}</strong><br>'
+                f'🏆 TP4: <strong>{tr["tp4"]}</strong><br>'
                 f'📌 الحالة: <strong>{status_txt}</strong> | الأهداف المحققة: <strong>{hits_txt}</strong>'
                 f'</div>',
                 unsafe_allow_html=True,
@@ -957,7 +964,7 @@ with tab_tg:
     st.markdown("#### ✍️ إرسال صفقة مخصصة (4 أهداف + جودة النجوم)")
     with st.form("custom_signal_form"):
         cs_asset = st.selectbox("الأصل", list(ASSETS.keys()), key="cs_asset")
-        cs_dir = st.selectbox("الاتجاه", ["🟢 LONG (شراء)", "🔴 SHORT (بيع)"])
+        cs_dir = st.selectbox("الاتجاه", ["🟢 BUY (شراء)", "🔴 SELL (بيع)"])
         cs_stars = st.select_slider("جودة الصفقة (النجوم)", options=[1, 2, 3, 4, 5], value=4)
         c1, c2 = st.columns(2)
         with c1:
