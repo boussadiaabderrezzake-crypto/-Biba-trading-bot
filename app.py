@@ -1,3 +1,4 @@
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -12,16 +13,17 @@ import ta
 # =========================
 # Settings & Constants
 # =========================
+BOT_TOKEN = "9014094193:AAG5Bz3qCet-rc4CHX6n4unriSEDM_lxR70"
+DEFAULT_CHANNEL_ID = "-1005959092193"
 BOT_USERNAME = "@BibaGoldSignal_bot"
 BOT_URL = "https://t.me/BibaGoldSignal_bot"
 WHATSAPP_URL = "https://wa.me/213796734299"
 PHONE = "+213796734299"
 GROUP_URL = "https://t.me/+2UHG-R5unVgyNDU8"
-DEFAULT_CHANNEL_ID = "-1005959092193"
 
-# Password settings (NO hardcoded BOT_TOKEN for public repo security)
-VISITOR_PASSWORD = "BIBA2027"
+OWNER_PASSWORD = "BIBA2027"
 PREVIEW_LIMIT = 2
+TRADES_FILE = "active_trades.json"
 
 PLANS = {
     "1m": {"label": "شهر واحد", "price": 30},
@@ -105,8 +107,30 @@ def algeria_time():
     return (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def load_trades():
+    if os.path.exists(TRADES_FILE):
+        try:
+            with open(TRADES_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return []
+
+
+def save_trades(trades):
+    try:
+        with open(TRADES_FILE, "w", encoding="utf-8") as f:
+            json.dump(trades, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def quality_stars(confidence):
+    n = max(1, min(5, int(confidence)))
+    return "⭐" * n, n
+
+
 def get_bot_token():
-    # Priority: Streamlit Secrets -> Environment Variable -> Session Input
     try:
         if "BOT_TOKEN" in st.secrets and st.secrets["BOT_TOKEN"]:
             return str(st.secrets["BOT_TOKEN"]).strip()
@@ -115,12 +139,14 @@ def get_bot_token():
     env_tok = os.getenv("BOT_TOKEN", "").strip()
     if env_tok:
         return env_tok
-    return st.session_state.get("tg_token", "").strip()
+    if st.session_state.get("tg_token", "").strip():
+        return st.session_state.get("tg_token", "").strip()
+    return BOT_TOKEN
 
 
 def send_telegram_message(token, channel_id, text):
     if not token:
-        return False, "أدخل BOT_TOKEN في تبويب (القناة) أو في Streamlit Secrets أولاً."
+        return False, "BOT_TOKEN غير موجود."
     if not channel_id:
         return False, "أدخل معرف القناة (CHANNEL_ID)."
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -300,46 +326,104 @@ def analyze(df):
 
     price = float(last["close"])
     atr = float(last["atr"]) if not pd.isna(last["atr"]) else price * 0.01
+
     if direction == "LONG":
-        sl, tp = round(price - atr * 1.5, 4), round(price + atr * 3.0, 4)
+        sl = round(price - atr * 1.5, 4)
+        tp1 = round(price + atr * 1.0, 4)
+        tp2 = round(price + atr * 2.0, 4)
+        tp3 = round(price + atr * 3.0, 4)
+        tp4 = round(price + atr * 4.5, 4)
     elif direction == "SHORT":
-        sl, tp = round(price + atr * 1.5, 4), round(price - atr * 3.0, 4)
+        sl = round(price + atr * 1.5, 4)
+        tp1 = round(price - atr * 1.0, 4)
+        tp2 = round(price - atr * 2.0, 4)
+        tp3 = round(price - atr * 3.0, 4)
+        tp4 = round(price - atr * 4.5, 4)
     else:
-        sl = tp = 0.0
+        sl = tp1 = tp2 = tp3 = tp4 = 0.0
+
+    conf = max(ls, ss)
+    stars, stars_num = quality_stars(conf)
 
     return {
         "direction": direction,
-        "confidence": max(ls, ss),
+        "confidence": conf,
+        "stars": stars,
+        "stars_num": stars_num,
         "entry": round(price, 4),
         "sl": sl,
-        "tp": tp,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "tp4": tp4,
         "reasons": reasons,
         "rsi": float(last["rsi"]) if not pd.isna(last["rsi"]) else 0.0,
     }
 
 
-def format_signal_message(asset_key, tf_key, sig):
+def format_signal_message(asset_key, tf_key, sig, is_auto=False):
     a, t = ASSETS[asset_key], TFS[tf_key]
     tv_url = f"https://www.tradingview.com/chart/?symbol={a['tv']}&interval={t['tv']}"
     emoji = "🟢" if sig["direction"] == "LONG" else ("🔴" if sig["direction"] == "SHORT" else "⏸️")
+    header = "🤖 صفقة تلقائية جديدة — BIBA TRADE AI" if is_auto else "📊 صفقة / تحليل جديد — BIBA TRADE AI"
     txt = (
-        f"📊 صفقة / تحليل {a['name']} ({asset_key}) — {t['label']}\n"
+        f"{header}\n"
+        f"📌 {a['name']} ({asset_key}) — {t['label']}\n"
         f"🕐 توقيت الجزائر: {algeria_time()}\n"
         f"━━━━━━━━━━━━━━\n"
+        f"📈 الإشارة: {emoji} {sig['direction']}\n"
+        f"🏅 جودة الصفقة: {sig['stars']} ({sig['stars_num']}/5)\n"
         f"💰 السعر الحالي: {sig['entry']}\n"
-        f"📈 الإشارة: {emoji} {sig['direction']} (ثقة {sig['confidence']})\n"
         f"📐 RSI: {sig['rsi']:.1f}\n"
     )
     if sig["direction"] != "WAIT":
-        txt += f"🎯 الدخول: {sig['entry']}\n🛑 وقف الخسارة: {sig['sl']}\n🏆 الهدف: {sig['tp']}\n"
+        txt += (
+            f"━━━━━━━━━━━━━━\n"
+            f"🎯 Entry (الدخول): {sig['entry']}\n"
+            f"🛑 SL (وقف الخسارة): {sig['sl']}\n"
+            f"✅ TP1: {sig['tp1']}\n"
+            f"✅ TP2: {sig['tp2']}\n"
+            f"✅ TP3: {sig['tp3']}\n"
+            f"🏆 TP4: {sig['tp4']}\n"
+        )
     txt += (
-        f"📝 الأسباب: {', '.join(sig['reasons'])}\n"
         f"━━━━━━━━━━━━━━\n"
+        f"📝 الأسباب: {', '.join(sig['reasons'])}\n"
         f"📈 الشارت: {tv_url}\n"
         f"📡 {BOT_USERNAME}\n"
         f"⚠️ تحليل تعليمي — ليس نصيحة استثمارية"
     )
     return txt
+
+
+def format_tp_alert(asset_key, direction, level_key, price, entry, hit_price):
+    name = ASSETS.get(asset_key, {}).get("name", asset_key)
+    if level_key == "TP1":
+        title = "✅ تم تحقيق الهدف الأول (TP1)!"
+        sub = "تأمين الصفقة ونقل SL لنقطة الدخول يُنصح به."
+    elif level_key == "TP2":
+        title = "✅✅ تم تحقيق الهدف الثاني (TP2)!"
+        sub = "أداء ممتاز — استمرار الزخم!"
+    elif level_key == "TP3":
+        title = "✅✅✅ تم تحقيق الهدف الثالث (TP3)!"
+        sub = "اقتربنا من الهدف النهائي!"
+    elif level_key == "TP4":
+        title = "💥💥 BOOM! تم تحقيق جميع الأهداف (TP1 + TP2 + TP3 + TP4) بنجاح! 💥💥"
+        sub = "صفقة مثالية كاملة الأهداف 🎯"
+    else:
+        title = "🛑 تم ضرب وقف الخسارة (SL)"
+        sub = "التزام تام بإدارة رأس المال — نعوّضها في الصفقة القادمة."
+
+    return (
+        f"{title}\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"📊 الأصل: {name} ({asset_key}) | {direction}\n"
+        f"🎯 الدخول: {entry}\n"
+        f"📍 السعر عند الإشعار: {hit_price} (المستوى: {price})\n"
+        f"📝 {sub}\n"
+        f"🕐 توقيت الجزائر: {algeria_time()}\n"
+        f"📡 {BOT_USERNAME}"
+    )
 
 
 def fetch_one_ticker(asset_key):
@@ -361,6 +445,72 @@ def fetch_one_ticker(asset_key):
         return asset_key, 0.0, 0.0
 
 
+def add_tracked_trade(asset_key, tf_key, sig):
+    if sig["direction"] == "WAIT":
+        return None
+    trade = {
+        "id": f"{asset_key}_{int(datetime.utcnow().timestamp())}",
+        "asset": asset_key,
+        "tf": tf_key,
+        "direction": sig["direction"],
+        "stars": sig["stars"],
+        "entry": sig["entry"],
+        "sl": sig["sl"],
+        "tp1": sig["tp1"],
+        "tp2": sig["tp2"],
+        "tp3": sig["tp3"],
+        "tp4": sig["tp4"],
+        "hits": [],
+        "closed": False,
+        "created_at": algeria_time(),
+    }
+    st.session_state.active_trades.insert(0, trade)
+    save_trades(st.session_state.active_trades)
+    return trade
+
+
+def check_trades_and_notify(token, channel_id):
+    alerts = []
+    changed = False
+    for tr in st.session_state.active_trades:
+        if tr.get("closed"):
+            continue
+        _, live_price, _ = fetch_one_ticker(tr["asset"])
+        if live_price <= 0:
+            continue
+        d = tr["direction"]
+        hits = tr.setdefault("hits", [])
+
+        # Check TP1 -> TP4
+        for idx, lk in enumerate(["TP1", "TP2", "TP3", "TP4"], start=1):
+            target = float(tr[lk.lower()])
+            reached = (live_price >= target) if d == "LONG" else (live_price <= target)
+            if reached and lk not in hits:
+                hits.append(lk)
+                changed = True
+                msg = format_tp_alert(tr["asset"], d, lk, target, tr["entry"], round(live_price, 4))
+                ok, info = send_telegram_message(token, channel_id, msg)
+                alerts.append((ok, f"{tr['asset']} — {lk}: {info}"))
+                if lk == "TP4":
+                    tr["closed"] = True
+
+        # Check SL only if trade still open
+        if not tr["closed"]:
+            sl_val = float(tr["sl"])
+            sl_hit = (live_price <= sl_val) if d == "LONG" else (live_price >= sl_val)
+            if sl_hit and "SL" not in hits:
+                hits.append("SL")
+                tr["closed"] = True
+                changed = True
+                msg = format_tp_alert(tr["asset"], d, "SL", sl_val, tr["entry"], round(live_price, 4))
+                ok, info = send_telegram_message(token, channel_id, msg)
+                alerts.append((ok, f"{tr['asset']} — SL: {info}"))
+
+    if changed:
+        save_trades(st.session_state.active_trades)
+    return alerts
+
+
 @st.cache_data(ttl=60)
 def get_market_watch(cat):
     keys = [k for k, v in ASSETS.items() if v["cat"] == cat]
@@ -379,25 +529,18 @@ def get_market_watch(cat):
 
 
 def show_subscription_block():
-    st.markdown(
-        """
-        <div class="biba-block">
-            <h3>🔒 انتهت المعاينات المجانية (2/2)</h3>
-            <p>تم حظر التحليل المجاني لهذا الزائر. لمتابعة التحليلات والصفقات غير المحدودة، يرجى تفعيل الاشتراك عبر واتساب.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    block_html = (
+        '<div class="biba-block">'
+        '<h3>🔒 انتهت المعاينات المجانية (2/2)</h3>'
+        '<p>تم حظر التحليل المجاني لهذا الزائر. لمتابعة التحليلات والصفقات غير المحدودة، يرجى تفعيل الاشتراك عبر واتساب.</p>'
+        '</div>'
     )
+    st.markdown(block_html, unsafe_allow_html=True)
     cols = st.columns(2)
     for idx, (_, p) in enumerate(PLANS.items()):
         with cols[idx % 2]:
             st.markdown(
-                f"""
-                <div class="plan-box">
-                    <div class="p-title">{p['label']}</div>
-                    <div class="p-price">${p['price']}</div>
-                </div>
-                """,
+                f'<div class="plan-box"><div class="p-title">{p["label"]}</div><div class="p-price">${p["price"]}</div></div>',
                 unsafe_allow_html=True,
             )
     st.link_button("💬 الدفع والاشتراك عبر واتساب الآن", WHATSAPP_URL, type="primary")
@@ -452,7 +595,18 @@ st.markdown(
         text-align: right;
         color: #f3f4f6;
         font-size: 0.92rem;
-        line-height: 1.65;
+        line-height: 1.7;
+    }
+    .biba-boom {
+        background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+        border: 1px solid #34d399;
+        border-radius: 12px;
+        padding: 12px;
+        text-align: center;
+        color: #ecfdf5;
+        font-weight: 800;
+        margin: 8px 0;
+        direction: rtl;
     }
     .biba-block {
         background: #2d1215;
@@ -515,8 +669,8 @@ st.markdown(
 )
 
 # Session state
-if "password_entered" not in st.session_state:
-    st.session_state.password_entered = False
+if "is_owner" not in st.session_state:
+    st.session_state.is_owner = False
 if "previews_used" not in st.session_state:
     st.session_state.previews_used = 0
 if "last_signal" not in st.session_state:
@@ -524,75 +678,70 @@ if "last_signal" not in st.session_state:
 if "tg_channel" not in st.session_state:
     st.session_state.tg_channel = DEFAULT_CHANNEL_ID
 if "tg_token" not in st.session_state:
-    st.session_state.tg_token = ""
+    st.session_state.tg_token = BOT_TOKEN
+if "active_trades" not in st.session_state:
+    st.session_state.active_trades = load_trades()
 
 # Hero Header
 st.markdown(
-    f"""
-    <div class="biba-hero">
-        <h1>BIBA TRADE AI</h1>
-        <p>توقيت الجزائر: {algeria_time()} &nbsp;|&nbsp; تحليل تعليمي فقط</p>
-    </div>
-    """,
+    f'<div class="biba-hero"><h1>BIBA TRADE AI</h1><p>توقيت الجزائر: {algeria_time()} &nbsp;|&nbsp; تحليل تعليمي فقط</p></div>',
     unsafe_allow_html=True,
 )
 
-# Password Gate using st.form (fixes mobile double-click bug!)
-if not st.session_state.password_entered:
-    with st.form("login_form"):
-        st.markdown("#### 🔑 أدخل كلمة سر الزائر للمعاينة المجانية (مرتان فقط)")
-        pw = st.text_input("كلمة السر", type="password", placeholder="أدخل كلمة السر...", label_visibility="collapsed")
-        submitted = st.form_submit_button("تفعيل المعاينة", type="primary")
-        if submitted:
-            if pw.strip().upper() == VISITOR_PASSWORD.upper():
-                st.session_state.password_entered = True
-                st.rerun()
-            else:
-                st.error("كلمة السر غير صحيحة")
-    st.link_button("💬 تواصل عبر واتساب للاشتراك", WHATSAPP_URL)
+# Visitor gets 2 FREE previews without password; Password is ONLY for Owner
+if st.session_state.is_owner:
+    st.success("👑 وضع المالك مفعّل — صلاحيات كاملة وتحليل غير محدود")
 else:
     rem = max(0, PREVIEW_LIMIT - st.session_state.previews_used)
     if rem > 0:
-        st.success(f"🔓 المعاينة مفعّلة — المتبقي: {rem}/{PREVIEW_LIMIT}")
+        st.info(f"🎁 معاينة مجانية للزوار بدون كلمة سر — المتبقي: {rem}/{PREVIEW_LIMIT}")
     else:
-        st.error("🔒 انتهت المعاينات المجانية — تم إيقاف التحليل حتى الاشتراك.")
+        st.error("🔒 انتهت المعاينات المجانية (2/2) — اشترك للمتابعة.")
+
+    with st.expander("👑 دخول المالك (بكلمة السر فقط)", expanded=False):
+        with st.form("owner_login_form"):
+            pw = st.text_input("كلمة سر المالك", type="password", placeholder="أدخل كلمة سر المالك...", label_visibility="collapsed")
+            submitted = st.form_submit_button("دخول المالك", type="primary")
+            if submitted:
+                if pw.strip().upper() == OWNER_PASSWORD.upper():
+                    st.session_state.is_owner = True
+                    st.rerun()
+                else:
+                    st.error("كلمة السر غير صحيحة")
 
 # Main Tabs
 tab_manual, tab_watch, tab_calc, tab_tg, tab_plans = st.tabs(
     ["🔍 تحليل", "📊 الأسعار", "🧮 الحاسبة", "📡 القناة", "💎 اشتراك"]
 )
 
-# Tab 1: Analysis + Embedded TradingView Chart (EMA, MACD, RSI)
+# Tab 1: Analysis + Auto 4-TP Trade + Embedded TradingView Chart
 with tab_manual:
     cat_key = st.selectbox("الفئة", list(CATS.keys()), format_func=lambda k: CATS[k])
     filtered_assets = [k for k, v in ASSETS.items() if v["cat"] == cat_key]
     asset_key = st.selectbox("الأصل", filtered_assets, format_func=lambda k: f"{ASSETS[k]['name']} ({k})")
     tf_key = st.selectbox("الفريم", list(TFS.keys()), index=5, format_func=lambda k: TFS[k]["label"])
 
-    is_blocked = st.session_state.password_entered and st.session_state.previews_used >= PREVIEW_LIMIT
+    is_blocked = (not st.session_state.is_owner) and (st.session_state.previews_used >= PREVIEW_LIMIT)
 
     if is_blocked:
         show_subscription_block()
     else:
-        if st.button("🔎 تشغيل التحليل + الشارت", type="primary"):
-            if not st.session_state.password_entered:
-                st.warning("أدخل كلمة السر فوق أولاً.")
-            else:
-                with st.spinner("جاري جلب البيانات والتحليل..."):
-                    try:
-                        df = fetch_data(asset_key, tf_key)
-                        sig = analyze(df)
+        if st.button("🔎 تشغيل التحليل + إنشاء صفقة تلقائية (4 أهداف)", type="primary"):
+            with st.spinner("جاري تحليل السوق وحركة السعر..."):
+                try:
+                    df = fetch_data(asset_key, tf_key)
+                    sig = analyze(df)
+                    if not st.session_state.is_owner:
                         st.session_state.previews_used += 1
-                        st.session_state.last_signal = {
-                            "asset": asset_key,
-                            "tf": tf_key,
-                            "sig": sig,
-                        }
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"حدث خطأ أثناء جلب البيانات: {e}")
+                    st.session_state.last_signal = {
+                        "asset": asset_key,
+                        "tf": tf_key,
+                        "sig": sig,
+                    }
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"حدث خطأ أثناء جلب البيانات: {e}")
 
-        # Show last analysis if available
         if st.session_state.last_signal:
             ls_data = st.session_state.last_signal
             la, ltf, sig = ls_data["asset"], ls_data["tf"], ls_data["sig"]
@@ -602,34 +751,50 @@ with tab_manual:
                 if sig["direction"] == "LONG"
                 else ("biba-badge-short" if sig["direction"] == "SHORT" else "biba-badge-wait")
             )
-            st.markdown(
-                f"""
-                <div class="biba-card">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                        <strong>{ASSETS[la]['name']} ({la}) — {TFS[ltf]['label']}</strong>
-                        <span class="{badge_cls}">{sig['direction']}</span>
-                    </div>
-                    <div>💰 السعر الحالي: <strong>{sig['entry']}</strong></div>
-                    <div>🎯 الثقة: <strong>{sig['confidence']}</strong> &nbsp;|&nbsp; 📐 RSI: <strong>{sig['rsi']:.1f}</strong></div>
-                    {"<div>🛑 وقف الخسارة: <strong>" + str(sig['sl']) + "</strong> &nbsp;|&nbsp; 🏆 الهدف: <strong>" + str(sig['tp']) + "</strong></div>" if sig["direction"] != "WAIT" else ""}
-                    <div style="margin-top:6px; color:#d1d5db;">📝 الأسباب: {" ، ".join(sig["reasons"])}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+            tp_html = (
+                f'<div>🎯 الدخول (Entry): <strong>{sig["entry"]}</strong> &nbsp;|&nbsp; 🛑 SL: <strong>{sig["sl"]}</strong></div>'
+                f'<div>✅ TP1: <strong>{sig["tp1"]}</strong> &nbsp;|&nbsp; ✅ TP2: <strong>{sig["tp2"]}</strong></div>'
+                f'<div>✅ TP3: <strong>{sig["tp3"]}</strong> &nbsp;|&nbsp; 🏆 TP4: <strong>{sig["tp4"]}</strong></div>'
+                if sig["direction"] != "WAIT"
+                else ""
             )
+            reasons_txt = " ، ".join(sig["reasons"])
+            card_html = (
+                f'<div class="biba-card">'
+                f'<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">'
+                f'<strong>{ASSETS[la]["name"]} ({la}) — {TFS[ltf]["label"]}</strong>'
+                f'<span class="{badge_cls}">{sig["direction"]}</span>'
+                f'</div>'
+                f'<div>🏅 جودة الصفقة: <strong>{sig["stars"]} ({sig["stars_num"]}/5)</strong></div>'
+                f'<div>💰 السعر الحالي: <strong>{sig["entry"]}</strong> &nbsp;|&nbsp; 📐 RSI: <strong>{sig["rsi"]:.1f}</strong></div>'
+                f'{tp_html}'
+                f'<div style="margin-top:6px; color:#d1d5db;">📝 الأسباب: {reasons_txt}</div>'
+                f'</div>'
+            )
+            st.markdown(card_html, unsafe_allow_html=True)
 
-            c_send, c_tv = st.columns(2)
+            c_send, c_track, c_tv = st.columns(3)
             with c_send:
-                if st.button("📡 إرسال هذه الصفقة للقناة"):
+                if st.button("📡 إرسال للقناة"):
                     tok = get_bot_token()
-                    msg_txt = format_signal_message(la, ltf, sig)
+                    msg_txt = format_signal_message(la, ltf, sig, is_auto=True)
                     ok, info = send_telegram_message(tok, st.session_state.tg_channel, msg_txt)
                     if ok:
                         st.success(info)
                     else:
                         st.error(info)
+            with c_track:
+                if st.button("📌 متابعة الأهداف"):
+                    if sig["direction"] == "WAIT":
+                        st.warning("الإشارة WAIT — لا توجد صفقة للمتابعة.")
+                    else:
+                        add_tracked_trade(la, ltf, sig)
+                        tok = get_bot_token()
+                        msg_txt = format_signal_message(la, ltf, sig, is_auto=True)
+                        ok, info = send_telegram_message(tok, st.session_state.tg_channel, msg_txt)
+                        st.success("تمت إضافة الصفقة للمتابعة! " + (info if ok else f"({info})"))
             with c_tv:
-                st.link_button("📈 فتح الشارت كاملاً", tv_url)
+                st.link_button("📈 الشارت كاملاً", tv_url)
 
         st.markdown("#### 📈 منصة TradingView (مؤشرات: EMA + MACD + RSI)")
         render_tradingview_chart(ASSETS[asset_key]["tv"], TFS[tf_key]["tv"], height=460)
@@ -682,78 +847,153 @@ with tab_calc:
         st.metric("📊 نسبة R:R", f"1:{rr:.1f}")
         st.metric("📈 ربح متوقع", f"${est_profit:.2f}")
 
-# Tab 4: Telegram Channel Test & Send Signals
+# Tab 4: Telegram Channel Test, Auto-Scan & TP1-TP4 / BOOM Notifications
 with tab_tg:
-    st.markdown("#### 📡 اختبار قناة تلغرام وإرسال الصفقات")
-    st.caption("لحماية البوت على المستودع العام، أضف BOT_TOKEN في Streamlit Secrets أو أدخله هنا مؤقتاً للتجربة.")
-
+    st.markdown("#### 📡 اختبار قناة تلغرام وإدارة الصفقات (4 أهداف + BOOM)")
     st.session_state.tg_channel = st.text_input("معرف القناة (CHANNEL_ID)", value=st.session_state.tg_channel)
-    active_tok = get_bot_token()
-    if not active_tok:
-        st.session_state.tg_token = st.text_input(
-            "BOT_TOKEN (مؤقت للجلسة الحالية)", type="password", value=st.session_state.tg_token
-        )
-    else:
-        st.success("✅ BOT_TOKEN متصل وجاهز للإرسال.")
+    st.session_state.tg_token = st.text_input("BOT_TOKEN", type="password", value=st.session_state.tg_token)
+    if get_bot_token():
+        st.success("✅ BOT_TOKEN و CHANNEL_ID متصلان وجاهزان للإرسال.")
 
     t1, t2 = st.columns(2)
     with t1:
         if st.button("🧪 اختبار الاتصال بالقناة", type="primary"):
             msg = f"📡 اختبار قناة تلغرام\n🚀 موقع BIBA TRADE AI متصل ويعمل\n🕐 {algeria_time()}\n📡 {BOT_USERNAME}"
             ok, info = send_telegram_message(get_bot_token(), st.session_state.tg_channel, msg)
-            if ok:
-                st.success(info)
-            else:
-                st.error(info)
+            st.success(info) if ok else st.error(info)
     with t2:
-        if st.button("📤 إرسال صفقة تجريبية"):
+        if st.button("📤 إرسال صفقة تجريبية (4 أهداف)"):
             demo_msg = (
-                f"🧪 صفقة تجريبية (اختبار)\n"
+                f"🤖 صفقة تجريبية تلقائية — BIBA TRADE AI\n"
                 f"📊 الأصل: الذهب (XAUUSD) — H1\n"
                 f"📈 الإشارة: 🟢 LONG\n"
-                f"🎯 الدخول: 2650.00\n"
-                f"🛑 وقف الخسارة: 2640.00\n"
-                f"🏆 الهدف: 2670.00\n"
+                f"🏅 جودة الصفقة: ⭐⭐⭐⭐ (4/5)\n"
+                f"🎯 Entry: 2650.00\n"
+                f"🛑 SL: 2638.00\n"
+                f"✅ TP1: 2658.00\n"
+                f"✅ TP2: 2666.00\n"
+                f"✅ TP3: 2674.00\n"
+                f"🏆 TP4: 2686.00\n"
                 f"🕐 {algeria_time()}\n"
                 f"📡 {BOT_USERNAME}"
             )
             ok, info = send_telegram_message(get_bot_token(), st.session_state.tg_channel, demo_msg)
-            if ok:
-                st.success(info)
-            else:
-                st.error(info)
+            st.success(info) if ok else st.error(info)
 
+    # Auto Scanner for Best Opportunity -> Publish to Channel
     st.divider()
-    st.markdown("#### ✍️ إرسال صفقة مخصصة إلى القناة")
+    st.markdown("#### 🤖 فحص السوق التلقائي وإنشاء صفقة + إرسالها")
+    scan_tf = st.selectbox("فريم الفحص التلقائي", ["15m", "30m", "1h", "4h"], index=2, key="scan_tf")
+    if st.button("⚡ فحص الذهب والبيتكوين واليورو وإنشاء صفقة تلقائياً"):
+        scan_list = ["XAUUSD", "BTCUSD", "ETHUSD", "EURUSD", "GBPUSD"]
+        found = 0
+        tok = get_bot_token()
+        with st.spinner("جاري فحص السوق..."):
+            for ak in scan_list:
+                try:
+                    df = fetch_data(ak, scan_tf)
+                    sig = analyze(df)
+                    if sig["direction"] != "WAIT" and sig["confidence"] >= 3:
+                        add_tracked_trade(ak, scan_tf, sig)
+                        ok, info = send_telegram_message(
+                            tok, st.session_state.tg_channel, format_signal_message(ak, scan_tf, sig, is_auto=True)
+                        )
+                        if ok:
+                            found += 1
+                            st.success(f"✅ {ak}: {sig['direction']} {sig['stars']} — تم النشر بالقناة!")
+                        else:
+                            st.warning(f"{ak}: {sig['direction']} — {info}")
+                except Exception as e:
+                    st.warning(f"{ak}: {e}")
+        if found == 0:
+            st.info("تم الفحص — لا توجد حالياً صفقة عالية الثقة (أقل من 3 تأكيدات) أو تعذر الإرسال.")
+
+    # Tracked Active Trades + Live TP1..TP4 / BOOM Checker
+    st.divider()
+    st.markdown("#### 🎯 الصفقات النشطة وإشعارات الأهداف (TP1 - TP4 / BOOM)")
+    if st.button("🔄 فحص أسعار الصفقات الآن وإرسال إشعارات الأهداف تلقائياً"):
+        alerts = check_trades_and_notify(get_bot_token(), st.session_state.tg_channel)
+        if alerts:
+            for ok, text in alerts:
+                st.success(text) if ok else st.error(text)
+        else:
+            st.info("لا توجد أهداف جديدة محققة في هذه اللحظة.")
+
+    if not st.session_state.active_trades:
+        st.caption("لا توجد صفقات متابعة حالياً. اضغط (متابعة الأهداف) بعد التحليل أو استخدم الفحص التلقائي.")
+    else:
+        for i, tr in enumerate(st.session_state.active_trades[:10]):
+            hits_txt = " ، ".join(tr.get("hits", [])) if tr.get("hits") else "قيد الانتظار..."
+            status_txt = "مغلقة" if tr.get("closed") else "نشطة"
+            st.markdown(
+                f'<div class="biba-card">'
+                f'<strong>{ASSETS.get(tr["asset"], {}).get("name", tr["asset"])} ({tr["asset"]}) — {tr["direction"]} | {tr.get("stars", "⭐⭐⭐")}</strong><br>'
+                f'🎯 Entry: <strong>{tr["entry"]}</strong> | 🛑 SL: <strong>{tr["sl"]}</strong><br>'
+                f'✅ TP1: {tr["tp1"]} | TP2: {tr["tp2"]} | TP3: {tr["tp3"]} | 🏆 TP4: {tr["tp4"]}<br>'
+                f'📌 الحالة: <strong>{status_txt}</strong> | الأهداف المحققة: <strong>{hits_txt}</strong>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            if "TP4" in tr.get("hits", []):
+                st.markdown('<div class="biba-boom">💥 BOOM! تم تحقيق جميع الأهداف بنجاح! 💥</div>', unsafe_allow_html=True)
+
+            b1, b2, b3, b4, b5 = st.columns(5)
+            for col, lk in zip([b1, b2, b3, b4, b5], ["TP1", "TP2", "TP3", "TP4", "SL"]):
+                with col:
+                    if st.button(lk, key=f"hit_{tr['id']}_{lk}_{i}"):
+                        if lk not in tr["hits"]:
+                            tr["hits"].append(lk)
+                        if lk in ("TP4", "SL"):
+                            tr["closed"] = True
+                        save_trades(st.session_state.active_trades)
+                        lvl_price = tr[lk.lower()]
+                        msg = format_tp_alert(tr["asset"], tr["direction"], lk, lvl_price, tr["entry"], lvl_price)
+                        ok, info = send_telegram_message(get_bot_token(), st.session_state.tg_channel, msg)
+                        st.success(info) if ok else st.error(info)
+                        st.rerun()
+
+    # Custom Signal Form (4 TPs + Stars)
+    st.divider()
+    st.markdown("#### ✍️ إرسال صفقة مخصصة (4 أهداف + جودة النجوم)")
     with st.form("custom_signal_form"):
         cs_asset = st.selectbox("الأصل", list(ASSETS.keys()), key="cs_asset")
         cs_dir = st.selectbox("الاتجاه", ["🟢 LONG (شراء)", "🔴 SHORT (بيع)"])
-        cs_c1, cs_c2, cs_c3 = st.columns(3)
-        with cs_c1:
-            cs_entry = st.text_input("الدخول", value="0.00")
-        with cs_c2:
-            cs_sl = st.text_input("SL", value="0.00")
-        with cs_c3:
-            cs_tp = st.text_input("TP", value="0.00")
+        cs_stars = st.select_slider("جودة الصفقة (النجوم)", options=[1, 2, 3, 4, 5], value=4)
+        c1, c2 = st.columns(2)
+        with c1:
+            cs_entry = st.text_input("الدخول (Entry)", value="0.00")
+        with c2:
+            cs_sl = st.text_input("وقف الخسارة (SL)", value="0.00")
+        p1, p2 = st.columns(2)
+        with p1:
+            cs_tp1 = st.text_input("TP1", value="0.00")
+            cs_tp3 = st.text_input("TP3", value="0.00")
+        with p2:
+            cs_tp2 = st.text_input("TP2", value="0.00")
+            cs_tp4 = st.text_input("TP4", value="0.00")
         cs_note = st.text_input("ملاحظة", value="إدارة رأس المال إلزامية")
         send_custom = st.form_submit_button("🚀 إرسال الصفقة إلى القناة", type="primary")
         if send_custom:
+            stars_txt = "⭐" * cs_stars
             custom_txt = (
                 f"📢 صفقة جديدة — {ASSETS[cs_asset]['name']} ({cs_asset})\n"
                 f"📈 الاتجاه: {cs_dir}\n"
-                f"🎯 الدخول: {cs_entry}\n"
-                f"🛑 وقف الخسارة: {cs_sl}\n"
-                f"🏆 الهدف: {cs_tp}\n"
+                f"🏅 جودة الصفقة: {stars_txt} ({cs_stars}/5)\n"
+                f"━━━━━━━━━━━━━━\n"
+                f"🎯 Entry: {cs_entry}\n"
+                f"🛑 SL: {cs_sl}\n"
+                f"✅ TP1: {cs_tp1}\n"
+                f"✅ TP2: {cs_tp2}\n"
+                f"✅ TP3: {cs_tp3}\n"
+                f"🏆 TP4: {cs_tp4}\n"
+                f"━━━━━━━━━━━━━━\n"
                 f"📝 ملاحظة: {cs_note}\n"
                 f"🕐 {algeria_time()}\n"
                 f"📡 {BOT_USERNAME}\n"
                 f"⚠️ تحليل تعليمي — ليس نصيحة استثمارية"
             )
             ok, info = send_telegram_message(get_bot_token(), st.session_state.tg_channel, custom_txt)
-            if ok:
-                st.success(info)
-            else:
-                st.error(info)
+            st.success(info) if ok else st.error(info)
 
 # Tab 5: Plans & WhatsApp Contact
 with tab_plans:
@@ -761,12 +1001,7 @@ with tab_plans:
     for idx, (_, p) in enumerate(PLANS.items()):
         with cols[idx % 2]:
             st.markdown(
-                f"""
-                <div class="plan-box">
-                    <div class="p-title">{p['label']}</div>
-                    <div class="p-price">${p['price']}</div>
-                </div>
-                """,
+                f'<div class="plan-box"><div class="p-title">{p["label"]}</div><div class="p-price">${p["price"]}</div></div>',
                 unsafe_allow_html=True,
             )
 
