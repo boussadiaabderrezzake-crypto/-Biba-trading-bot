@@ -212,7 +212,36 @@ def resample_df(df, rule):
     )
 
 
-@st.cache_data(ttl=60)
+def fetch_live_spot_price(asset_key):
+    """Fetch real-time Spot Gold/Silver price (matches TradingView OANDA:XAUUSD/XAGUSD)."""
+    spot_map = {
+        "XAUUSD": "XAU",
+        "XAUUSD.m": "XAU",
+        "XAGUSD": "XAG",
+        "XAGUSD.m": "XAG",
+    }
+    sym = spot_map.get(asset_key)
+    if not sym:
+        return None
+    try:
+        r = requests.get(f"https://api.gold-api.com/price/{sym}", timeout=8)
+        price = r.json().get("price")
+        if price and float(price) > 0:
+            return float(price)
+    except Exception:
+        pass
+    if sym == "XAU":
+        try:
+            t = get_exchange().fetch_ticker("PAXG/USDT:USDT")
+            p = t.get("last") or t.get("close")
+            if p and float(p) > 0:
+                return float(p)
+        except Exception:
+            pass
+    return None
+
+
+@st.cache_data(ttl=20)
 def fetch_data(asset_key, tf_key):
     a = ASSETS[asset_key]
     tf = TFS[tf_key]
@@ -244,6 +273,11 @@ def fetch_data(asset_key, tf_key):
     df = df.dropna().reset_index(drop=True)
     if tf["rule"]:
         df = resample_df(df, tf["rule"])
+    spot = fetch_live_spot_price(asset_key)
+    if spot is not None and not df.empty:
+        offset = spot - float(df["close"].iloc[-1])
+        for col in ("open", "high", "low", "close"):
+            df[col] = df[col] + offset
     return df
 
 
@@ -429,6 +463,15 @@ def format_tp_alert(asset_key, direction, level_key, price, entry, hit_price):
 def fetch_one_ticker(asset_key):
     a = ASSETS[asset_key]
     try:
+        spot = fetch_live_spot_price(asset_key)
+        if spot is not None:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{a['yahoo']}?interval=5m&range=1d"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            m = r.json()["chart"]["result"][0]["meta"]
+            prev = m.get("chartPreviousClose") or m.get("previousClose") or spot
+            fut_price = m.get("regularMarketPrice") or prev
+            pct = ((fut_price - prev) / prev * 100) if prev else 0.0
+            return asset_key, float(spot), float(pct)
         if a["cat"] == "crypto" and "ccxt" in a:
             t = get_exchange().fetch_ticker(a["ccxt"])
             price = t.get("last") or t.get("close") or 0.0
