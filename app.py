@@ -44,11 +44,11 @@ ASSETS = {
     "AUDUSD": {"cat": "fx", "name": "أسترالي/دولار", "yahoo": "AUDUSD=X", "tv": "OANDA:AUDUSD"},
     "NZDUSD": {"cat": "fx", "name": "نيوزلندي/دولار", "yahoo": "NZDUSD=X", "tv": "OANDA:NZDUSD"},
     "USDCAD": {"cat": "fx", "name": "دولار/كندي", "yahoo": "USDCAD=X", "tv": "OANDA:USDCAD"},
-    "BTCUSD": {"cat": "crypto", "name": "بيتكوين", "ccxt": "BTC/USDT:USDT", "tv": "BINANCE:BTCUSDT"},
-    "ETHUSD": {"cat": "crypto", "name": "إيثيريوم", "ccxt": "ETH/USDT:USDT", "tv": "BINANCE:ETHUSDT"},
-    "BNBUSD": {"cat": "crypto", "name": "BNB", "ccxt": "BNB/USDT:USDT", "tv": "BINANCE:BNBUSDT"},
-    "SOLUSD": {"cat": "crypto", "name": "سولانا", "ccxt": "SOL/USDT:USDT", "tv": "BINANCE:SOLUSDT"},
-    "XRPUSD": {"cat": "crypto", "name": "ريبل", "ccxt": "XRP/USDT:USDT", "tv": "BINANCE:XRPUSDT"},
+    "BTCUSD": {"cat": "crypto", "name": "بيتكوين", "ccxt": "BTC/USDT:USDT", "yahoo": "BTC-USD", "tv": "BINANCE:BTCUSDT"},
+    "ETHUSD": {"cat": "crypto", "name": "إيثيريوم", "ccxt": "ETH/USDT:USDT", "yahoo": "ETH-USD", "tv": "BINANCE:ETHUSDT"},
+    "BNBUSD": {"cat": "crypto", "name": "BNB", "ccxt": "BNB/USDT:USDT", "yahoo": "BNB-USD", "tv": "BINANCE:BNBUSDT"},
+    "SOLUSD": {"cat": "crypto", "name": "سولانا", "ccxt": "SOL/USDT:USDT", "yahoo": "SOL-USD", "tv": "BINANCE:SOLUSDT"},
+    "XRPUSD": {"cat": "crypto", "name": "ريبل", "ccxt": "XRP/USDT:USDT", "yahoo": "XRP-USD", "tv": "BINANCE:XRPUSDT"},
     "AAPL": {"cat": "stock", "name": "أبل", "yahoo": "AAPL", "tv": "NASDAQ:AAPL"},
     "MSFT": {"cat": "stock", "name": "مايكروسوفت", "yahoo": "MSFT", "tv": "NASDAQ:MSFT"},
     "GOOGL": {"cat": "stock", "name": "جوجل", "yahoo": "GOOGL", "tv": "NASDAQ:GOOGL"},
@@ -473,10 +473,14 @@ def fetch_one_ticker(asset_key):
             pct = ((fut_price - prev) / prev * 100) if prev else 0.0
             return asset_key, float(spot), float(pct)
         if a["cat"] == "crypto" and "ccxt" in a:
-            t = get_exchange().fetch_ticker(a["ccxt"])
-            price = t.get("last") or t.get("close") or 0.0
-            pct = t.get("percentage") or 0.0
-            return asset_key, float(price), float(pct)
+            try:
+                t = get_exchange().fetch_ticker(a["ccxt"])
+                price = t.get("last") or t.get("close") or 0.0
+                pct = t.get("percentage") or 0.0
+                if float(price) > 0:
+                    return asset_key, float(price), float(pct)
+            except Exception:
+                pass
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{a['yahoo']}?interval=5m&range=1d"
         r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         m = r.json()["chart"]["result"][0]["meta"]
