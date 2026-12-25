@@ -44,11 +44,11 @@ ASSETS = {
     "AUDUSD": {"cat": "fx", "name": "أسترالي/دولار", "yahoo": "AUDUSD=X", "tv": "OANDA:AUDUSD"},
     "NZDUSD": {"cat": "fx", "name": "نيوزلندي/دولار", "yahoo": "NZDUSD=X", "tv": "OANDA:NZDUSD"},
     "USDCAD": {"cat": "fx", "name": "دولار/كندي", "yahoo": "USDCAD=X", "tv": "OANDA:USDCAD"},
-    "BTCUSD": {"cat": "crypto", "name": "بيتكوين", "ccxt": "BTC/USDT:USDT", "tv": "BINANCE:BTCUSDT"},
-    "ETHUSD": {"cat": "crypto", "name": "إيثيريوم", "ccxt": "ETH/USDT:USDT", "tv": "BINANCE:ETHUSDT"},
-    "BNBUSD": {"cat": "crypto", "name": "BNB",     "ccxt": "BNB/USDT:USDT", "tv": "BINANCE:BNBUSDT"},
-    "SOLUSD": {"cat": "crypto", "name": "سولانا",  "ccxt": "SOL/USDT:USDT", "tv": "BINANCE:SOLUSDT"},
-    "XRPUSD": {"cat": "crypto", "name": "ريبل",    "ccxt": "XRP/USDT:USDT", "tv": "BINANCE:XRPUSDT"},
+    "BTCUSD": {"cat": "crypto", "name": "بيتكوين", "ccxt": "BTC/USDT:USDT", "yahoo": "BTC-USD", "tv": "BINANCE:BTCUSDT"},
+    "ETHUSD": {"cat": "crypto", "name": "إيثيريوم", "ccxt": "ETH/USDT:USDT", "yahoo": "ETH-USD", "tv": "BINANCE:ETHUSDT"},
+    "BNBUSD": {"cat": "crypto", "name": "BNB",     "ccxt": "BNB/USDT:USDT", "yahoo": "BNB-USD", "tv": "BINANCE:BNBUSDT"},
+    "SOLUSD": {"cat": "crypto", "name": "سولانا",  "ccxt": "SOL/USDT:USDT", "yahoo": "SOL-USD", "tv": "BINANCE:SOLUSDT"},
+    "XRPUSD": {"cat": "crypto", "name": "ريبل",    "ccxt": "XRP/USDT:USDT", "yahoo": "XRP-USD", "tv": "BINANCE:XRPUSDT"},
     "AAPL":   {"cat": "stock", "name": "أبل",       "yahoo": "AAPL", "tv": "NASDAQ:AAPL"},
     "MSFT":   {"cat": "stock", "name": "مايكروسوفت", "yahoo": "MSFT", "tv": "NASDAQ:MSFT"},
     "GOOGL":  {"cat": "stock", "name": "جوجل",      "yahoo": "GOOGL", "tv": "NASDAQ:GOOGL"},
@@ -105,12 +105,22 @@ CATS = {
 def algeria_time():
     return (datetime.utcnow() + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
 
+def quality_stars(confidence):
+    n = max(1, min(5, int(confidence)))
+    return "⭐" * n, n
+
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except: pass
+                s = json.load(f)
+                s.setdefault("users", {})
+                s.setdefault("auto_enabled", True)
+                s.setdefault("trades", [])
+                s.setdefault("calc", {})
+                return s
+        except Exception:
+            pass
     return {"users": {}, "auto_enabled": True, "trades": [], "calc": {}}
 
 def save_state(s):
@@ -140,6 +150,33 @@ def consume_preview(state, uid):
 
 exchange = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "linear"}})
 WATCH_CACHE = {"ts": 0, "data": {}}
+
+def fetch_live_spot_price(asset_key):
+    spot_map = {
+        "XAUUSD": "XAU",
+        "XAUUSD.m": "XAU",
+        "XAGUSD": "XAG",
+        "XAGUSD.m": "XAG",
+    }
+    sym = spot_map.get(asset_key)
+    if not sym:
+        return None
+    try:
+        r = requests.get(f"https://api.gold-api.com/price/{sym}", timeout=8)
+        price = r.json().get("price")
+        if price and float(price) > 0:
+            return float(price)
+    except Exception:
+        pass
+    if sym == "XAU":
+        try:
+            t = exchange.fetch_ticker("PAXG/USDT:USDT")
+            p = t.get("last") or t.get("close")
+            if p and float(p) > 0:
+                return float(p)
+        except Exception:
+            pass
+    return None
 
 def resample_df(df, rule):
     if not rule or df.empty: return df
@@ -175,6 +212,11 @@ def fetch_data(asset_key, tf_key):
     df = df.dropna().reset_index(drop=True)
     if tf["rule"]:
         df = resample_df(df, tf["rule"])
+    spot = fetch_live_spot_price(asset_key)
+    if spot is not None and not df.empty:
+        offset = spot - float(df["close"].iloc[-1])
+        for col in ("open", "high", "low", "close"):
+            df[col] = df[col] + offset
     return df
 
 def analyze(df):
@@ -227,21 +269,40 @@ def analyze(df):
                     ss += 1; reasons.append(f"رفض فيبو {lvl}")
 
     direction = "WAIT"
-    if ls >= 3 and ls > ss: direction = "LONG"
-    elif ss >= 3 and ss > ls: direction = "SHORT"
+    if ls >= 3 and ls > ss: direction = "BUY"
+    elif ss >= 3 and ss > ls: direction = "SELL"
 
     price = float(last["close"])
     atr = float(last["atr"]) if not pd.isna(last["atr"]) else price * 0.01
-    if direction == "LONG":
-        sl, tp = round(price - atr * 1.5, 4), round(price + atr * 3.0, 4)
-    elif direction == "SHORT":
-        sl, tp = round(price + atr * 1.5, 4), round(price - atr * 3.0, 4)
+    if direction == "BUY":
+        sl = round(price - atr * 1.5, 4)
+        tp1 = round(price + atr * 1.0, 4)
+        tp2 = round(price + atr * 2.0, 4)
+        tp3 = round(price + atr * 3.0, 4)
+        tp4 = round(price + atr * 4.5, 4)
+    elif direction == "SELL":
+        sl = round(price + atr * 1.5, 4)
+        tp1 = round(price - atr * 1.0, 4)
+        tp2 = round(price - atr * 2.0, 4)
+        tp3 = round(price - atr * 3.0, 4)
+        tp4 = round(price - atr * 4.5, 4)
     else:
-        sl = tp = 0.0
+        sl = tp1 = tp2 = tp3 = tp4 = 0.0
+
+    conf = max(ls, ss)
+    stars, stars_num = quality_stars(conf)
 
     return {
-        "direction": direction, "confidence": max(ls, ss),
-        "entry": round(price, 4), "sl": sl, "tp": tp,
+        "direction": direction,
+        "confidence": conf,
+        "stars": stars,
+        "stars_num": stars_num,
+        "entry": round(price, 4),
+        "sl": sl,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "tp4": tp4,
         "reasons": reasons,
         "rsi": float(last["rsi"]) if not pd.isna(last["rsi"]) else 0,
     }
@@ -249,30 +310,81 @@ def analyze(df):
 def format_analysis(asset, tf, sig):
     a, t = ASSETS[asset], TFS[tf]
     tv_url = f"https://www.tradingview.com/chart/?symbol={a['tv']}&interval={t['tv']}"
-    emoji = "🟢" if sig["direction"] == "LONG" else ("🔴" if sig["direction"] == "SHORT" else "⏸️")
+    emoji = "🟢" if sig["direction"] == "BUY" else ("🔴" if sig["direction"] == "SELL" else "⏸️")
     txt = (
         f"📊 تحليل {a['name']} ({asset}) — {t['label']}\n"
         f"🕐 توقيت الجزائر: {algeria_time()}\n"
         f"━━━━━━━━━━━━━━\n"
         f"💰 السعر الحالي: {sig['entry']}\n"
-        f"📈 الإشارة: {emoji} {sig['direction']} (ثقة {sig['confidence']})\n"
+        f"📈 الإشارة: {emoji} {sig['direction']}\n"
+        f"🏅 جودة الصفقة: {sig['stars']} ({sig['stars_num']}/5)\n"
         f"📐 RSI: {sig['rsi']:.1f}\n"
     )
     if sig["direction"] != "WAIT":
-        txt += f"🎯 الدخول: {sig['entry']}\n🛑 وقف الخسارة: {sig['sl']}\n🏆 الهدف: {sig['tp']}\n"
-    txt += f"📝 الأسباب: {', '.join(sig['reasons'])}\n"
-    txt += f"━━━━━━━━━━━━━━\n📈 الشارت: {tv_url}\n"
+        txt += (
+            f"━━━━━━━━━━━━━━\n"
+            f"🎯 Entry (الدخول): {sig['entry']}\n"
+            f"🛑 SL (وقف الخسارة): {sig['sl']}\n"
+            f"✅ TP1: {sig['tp1']}\n"
+            f"✅ TP2: {sig['tp2']}\n"
+            f"✅ TP3: {sig['tp3']}\n"
+            f"🏆 TP4: {sig['tp4']}\n"
+        )
+    txt += f"━━━━━━━━━━━━━━\n📝 الأسباب: {', '.join(sig['reasons'])}\n"
+    txt += f"📈 الشارت: {tv_url}\n"
     txt += f"⚠️ تحليل تعليمي — ليس نصيحة استثمارية"
     return txt, tv_url
+
+def format_tp_alert(asset_key, direction, level_key, target_price, entry, live_price):
+    name = ASSETS.get(asset_key, {}).get("name", asset_key)
+    if level_key == "TP1":
+        title = "✅ تم تحقيق الهدف الأول (TP1)!"
+        sub = "تأمين الصفقة ونقل SL لنقطة الدخول يُنصح به."
+    elif level_key == "TP2":
+        title = "✅✅ تم تحقيق الهدف الثاني (TP2)!"
+        sub = "أداء ممتاز — استمرار الزخم!"
+    elif level_key == "TP3":
+        title = "✅✅✅ تم تحقيق الهدف الثالث (TP3)!"
+        sub = "اقتربنا من الهدف النهائي!"
+    elif level_key == "TP4":
+        title = "💥💥 BOOM! تم تحقيق جميع الأهداف (TP1 + TP2 + TP3 + TP4) بنجاح! 💥💥"
+        sub = "صفقة مثالية كاملة الأهداف 🎯"
+    else:
+        title = "🛑 تم ضرب وقف الخسارة (SL)"
+        sub = "التزام تام بإدارة رأس المال — نعوّضها في الصفقة القادمة."
+
+    return (
+        f"{title}\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"📊 الأصل: {name} ({asset_key}) | {direction}\n"
+        f"🎯 Entry: {entry}\n"
+        f"📍 السعر الحالي: {round(live_price, 4)} (المستوى: {target_price})\n"
+        f"📝 {sub}\n"
+        f"🕐 توقيت الجزائر: {algeria_time()}\n"
+        f"📡 {BOT_USERNAME}"
+    )
 
 def fetch_one_ticker(asset_key):
     a = ASSETS[asset_key]
     try:
+        spot = fetch_live_spot_price(asset_key)
+        if spot is not None:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{a['yahoo']}?interval=5m&range=1d"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            m = r.json()["chart"]["result"][0]["meta"]
+            prev = m.get("chartPreviousClose") or m.get("previousClose") or spot
+            fut_price = m.get("regularMarketPrice") or prev
+            pct = ((fut_price - prev) / prev * 100) if prev else 0
+            return asset_key, spot, pct
         if a["cat"] == "crypto" and "ccxt" in a:
-            t = exchange.fetch_ticker(a["ccxt"])
-            price = t.get("last") or t.get("close") or 0
-            pct = t.get("percentage") or 0
-            return asset_key, price, pct
+            try:
+                t = exchange.fetch_ticker(a["ccxt"])
+                price = t.get("last") or t.get("close") or 0
+                pct = t.get("percentage") or 0
+                if price and float(price) > 0:
+                    return asset_key, price, pct
+            except Exception:
+                pass
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{a['yahoo']}?interval=5m&range=1d"
         r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
         m = r.json()["chart"]["result"][0]["meta"]
@@ -679,8 +791,8 @@ def cb_handler(c):
         kb = InlineKeyboardMarkup().add(InlineKeyboardButton("🔙 رجوع", callback_data="menu:main"))
         bot.edit_message_text(
             f"ℹ️ BIBA TRADE AI\n━━━━━━━━━━━━━━\n"
-            f"📊 تحليل يدوي وتلقائي\n📈 TradingView\n📊 طلبات الأسعار MT5\n"
-            f"🧮 حاسبة اللوت (+/-)\n📡 إشارات للقناة\n⚠️ تعليمي وليس نصيحة\n🕐 {algeria_time()}",
+            f"📊 تحليل يدوي وتلقائي (4 أهداف + جودة النجوم)\n📈 TradingView\n📊 طلبات الأسعار MT5\n"
+            f"🧮 حاسبة اللوت (+/-)\n📡 إشارات وإشعارات BOOM للقناة\n⚠️ تعليمي وليس نصيحة\n🕐 {algeria_time()}",
             c.message.chat.id, c.message.message_id, reply_markup=kb
         )
 
@@ -704,11 +816,52 @@ def text_handler(msg):
 
 WATCHLIST = ["XAUUSD", "BTCUSD", "ETHUSD", "EURUSD", "GBPUSD"]
 
+def check_active_trades(state):
+    changed = False
+    for tr in state.get("trades", []):
+        if tr.get("closed"):
+            continue
+        _, live_price, _ = fetch_one_ticker(tr["asset"])
+        if live_price <= 0:
+            continue
+        d = tr["direction"]
+        hits = tr.setdefault("hits", [])
+        for lk in ("TP1", "TP2", "TP3", "TP4"):
+            target = float(tr[lk.lower()])
+            reached = (live_price >= target) if d == "BUY" else (live_price <= target)
+            if reached and lk not in hits:
+                hits.append(lk)
+                changed = True
+                try:
+                    msg = format_tp_alert(tr["asset"], d, lk, target, tr["entry"], live_price)
+                    bot.send_message(CHANNEL_ID, msg, disable_web_page_preview=True)
+                except Exception as e:
+                    print(f"TP alert err {tr['asset']} {lk}: {e}")
+                if lk == "TP4":
+                    tr["closed"] = True
+        if not tr.get("closed"):
+            sl_val = float(tr["sl"])
+            sl_hit = (live_price <= sl_val) if d == "BUY" else (live_price >= sl_val)
+            if sl_hit and "SL" not in hits:
+                hits.append("SL")
+                tr["closed"] = True
+                changed = True
+                try:
+                    msg = format_tp_alert(tr["asset"], d, "SL", sl_val, tr["entry"], live_price)
+                    bot.send_message(CHANNEL_ID, msg, disable_web_page_preview=True)
+                except Exception as e:
+                    print(f"SL alert err {tr['asset']}: {e}")
+    if changed:
+        save_state(state)
+
 def auto_loop():
     last_sent = {}
     while True:
         try:
             state = load_state()
+            # 1. Monitor active trades and send TP1..TP4 / BOOM / SL alerts
+            check_active_trades(state)
+            # 2. Scan market and create automatic 4-TP trades
             if state.get("auto_enabled"):
                 for asset in WATCHLIST:
                     try:
@@ -719,13 +872,28 @@ def auto_loop():
                         sig = analyze(df)
                         if sig["direction"] != "WAIT" and sig["confidence"] >= 3:
                             txt, tv_url = format_analysis(asset, "1h", sig)
-                            txt = f"🤖 تحليل تلقائي\n{txt}"
+                            txt = f"🤖 صفقة تلقائية جديدة\n{txt}"
                             kb = InlineKeyboardMarkup().add(InlineKeyboardButton("📈 TradingView", url=tv_url))
                             bot.send_message(CHANNEL_ID, txt, reply_markup=kb, disable_web_page_preview=True)
+                            state["trades"].append({
+                                "asset": asset,
+                                "direction": sig["direction"],
+                                "entry": sig["entry"],
+                                "sl": sig["sl"],
+                                "tp1": sig["tp1"],
+                                "tp2": sig["tp2"],
+                                "tp3": sig["tp3"],
+                                "tp4": sig["tp4"],
+                                "stars": sig["stars"],
+                                "hits": [],
+                                "closed": False,
+                                "created_at": algeria_time(),
+                            })
+                            save_state(state)
                             last_sent[key] = time.time()
                     except Exception as e:
                         print(f"Auto {asset}: {e}")
-            time.sleep(300)
+            time.sleep(60)
         except Exception as e:
             print(f"Auto loop: {e}")
             time.sleep(60)
