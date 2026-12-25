@@ -268,9 +268,22 @@ def analyze(df):
                 else:
                     ss += 1; reasons.append(f"رفض فيبو {lvl}")
 
-    direction = "WAIT"
-    if ls >= 3 and ls > ss: direction = "BUY"
-    elif ss >= 3 and ss > ls: direction = "SELL"
+    if ls > ss:
+        direction = "BUY"
+    elif ss > ls:
+        direction = "SELL"
+    else:
+        # Tie-breaker (e.g. 3 vs 3): use EMA trend + RSI bias so a full setup is always generated
+        rsi_val = float(last["rsi"]) if not pd.isna(last["rsi"]) else 50.0
+        if last["ema20"] >= last["ema50"] and rsi_val >= 50:
+            direction = "BUY"
+            reasons.append("ترجيح التعادل: زخم شرائي (EMA + RSI)")
+        elif last["ema20"] < last["ema50"] and rsi_val < 50:
+            direction = "SELL"
+            reasons.append("ترجيح التعادل: زخم بيعي (EMA + RSI)")
+        else:
+            direction = "BUY" if last["ema20"] >= last["ema50"] else "SELL"
+            reasons.append("ترجيح التعادل: اتجاه EMA")
 
     price = float(last["close"])
     atr = float(last["atr"]) if not pd.isna(last["atr"]) else price * 0.01
