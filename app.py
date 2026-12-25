@@ -352,11 +352,22 @@ def analyze(df):
                     ss += 1
                     reasons.append(f"رفض فيبو {lvl}")
 
-    direction = "WAIT"
-    if ls >= 3 and ls > ss:
+    if ls > ss:
         direction = "BUY"
-    elif ss >= 3 and ss > ls:
+    elif ss > ls:
         direction = "SELL"
+    else:
+        # Tie-breaker (e.g. 3 vs 3): use EMA trend + RSI bias so a full setup is always generated
+        rsi_val = float(last["rsi"]) if not pd.isna(last["rsi"]) else 50.0
+        if last["ema20"] >= last["ema50"] and rsi_val >= 50:
+            direction = "BUY"
+            reasons.append("ترجيح التعادل: زخم شرائي (EMA + RSI)")
+        elif last["ema20"] < last["ema50"] and rsi_val < 50:
+            direction = "SELL"
+            reasons.append("ترجيح التعادل: زخم بيعي (EMA + RSI)")
+        else:
+            direction = "BUY" if last["ema20"] >= last["ema50"] else "SELL"
+            reasons.append("ترجيح التعادل: اتجاه EMA")
 
     price = float(last["close"])
     atr = float(last["atr"]) if not pd.isna(last["atr"]) else price * 0.01
@@ -722,6 +733,8 @@ if "previews_used" not in st.session_state:
     st.session_state.previews_used = 0
 if "last_signal" not in st.session_state:
     st.session_state.last_signal = None
+if "last_send_status" not in st.session_state:
+    st.session_state.last_send_status = None
 if "tg_channel" not in st.session_state:
     st.session_state.tg_channel = DEFAULT_CHANNEL_ID
 if "tg_token" not in st.session_state:
@@ -773,8 +786,8 @@ with tab_manual:
     if is_blocked:
         show_subscription_block()
     else:
-        if st.button("🔎 تشغيل التحليل + إنشاء صفقة تلقائية (4 أهداف)", type="primary"):
-            with st.spinner("جاري تحليل السوق وحركة السعر..."):
+        if st.button("🔎 تحليل السوق + إرسال الصفقة للقناة تلقائياً", type="primary"):
+            with st.spinner("جاري تحليل السوق وإنشاء الصفقة وإرسالها لقناة تلغرام..."):
                 try:
                     df = fetch_data(asset_key, tf_key)
                     sig = analyze(df)
@@ -785,6 +798,10 @@ with tab_manual:
                         "tf": tf_key,
                         "sig": sig,
                     }
+                    add_tracked_trade(asset_key, tf_key, sig)
+                    msg_txt = format_signal_message(asset_key, tf_key, sig, is_auto=True)
+                    ok, info = send_telegram_message(get_bot_token(), st.session_state.tg_channel, msg_txt)
+                    st.session_state.last_send_status = (ok, info)
                     st.rerun()
                 except Exception as e:
                     st.error(f"حدث خطأ أثناء جلب البيانات: {e}")
@@ -822,6 +839,12 @@ with tab_manual:
                 f'</div>'
             )
             st.markdown(card_html, unsafe_allow_html=True)
+            if st.session_state.last_send_status:
+                s_ok, s_info = st.session_state.last_send_status
+                if s_ok:
+                    st.success(f"📡 {s_info}")
+                else:
+                    st.error(f"📡 {s_info}")
 
             c_send, c_track, c_tv = st.columns(3)
             with c_send:
